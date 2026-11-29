@@ -9,6 +9,9 @@
 #include <QKeyEvent>
 #include <QPixmap>
 #include <QString>
+#include <QSoundEffect>
+#include <QMediaPlayer>
+#include <QAudioOutput>
 #include <vector>
 
 #include "jugador.h"
@@ -25,7 +28,7 @@ QT_END_NAMESPACE
 /*
  * MAINWINDOW (la ventana principal)
  * Es el "director" del juego: crea la escena, lee el teclado,
- * revisa las colisiones y, cada 16 ms, actualiza todo lo que pasa.
+ * revisa las colisiones, reproduce los sonidos y, cada 16 ms, actualiza todo.
  */
 class MainWindow : public QMainWindow
 {
@@ -52,11 +55,12 @@ private:
     void eliminar(EntidadGrafica *g);
     void sumarMuerte(Enemigo *e);
     void terminar(const QString &motivo);
+    void iniciarSonido();
 
     // Rayo Solar
-    void intentarRayo();     // tecla C: empieza a cargar si hay puntos suficientes
-    void actualizarRayo();   // avanza carga, espera y dibujo
-    void dispararRayo();     // daña a los enemigos de la columna del peleador
+    void intentarRayo();
+    void actualizarRayo();
+    void dispararRayo();
 
     Ui::MainWindow *ui;
     QGraphicsScene *scene;
@@ -77,6 +81,13 @@ private:
     QPixmap framesOscilante[2];
     QPixmap framesJefe[2];
 
+    // Sonido
+    QSoundEffect sonidoDisparo;
+    QSoundEffect sonidoExplosion;
+    QSoundEffect sonidoGolpe;
+    QMediaPlayer *musica = nullptr;
+    QAudioOutput *salidaMusica = nullptr;
+
     bool izquierda = false;
     bool derecha = false;
     bool juegoTerminado = false;
@@ -85,8 +96,9 @@ private:
     int puntos = 0;
     int contadorSpawn = 0;
     int ticksJefe = 0;
+    int nivelDificultad = 1;     // 0 fácil, 1 normal, 2 difícil
 
-    // Estado del Rayo Solar (1 s = 60 ticks, 8 s = 500 ticks)
+    // Rayo Solar
     bool cargandoRayo = false;
     int cargaRayo = 0;
     int enfriamientoRayo = 0;

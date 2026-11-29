@@ -3,15 +3,40 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QRandomGenerator>
-#include <algorithm>   // std::clamp, std::remove
-#include <cmath>       // std::abs
+#include <QInputDialog>
+#include <QStringList>
+#include <QDebug>
+#include <QUrl>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 // Tiempo máximo para derrotar al jefe: 3750 ticks ≈ 60 s
 static const int TIEMPO_JEFE = 3750;
-
-// Puntos necesarios para usar el Rayo Solar y para que aparezca el jefe
 static const int PUNTOS_RAYO = 15;
 static const int PUNTOS_JEFE = 30;
+
+// Carga un sprite; si no existe, lanza una excepción
+static QPixmap cargarSprite(const QString &ruta)
+{
+    QPixmap p(ruta);
+    if (p.isNull())
+        throw std::runtime_error("No se pudo cargar el sprite: " + ruta.toStdString());
+    return p;
+}
+
+// Captura la excepción: avisa y devuelve un cuadro magenta del tamaño indicado
+static QPixmap cargarOMarcador(const QString &ruta, int ancho, int alto)
+{
+    try {
+        return cargarSprite(ruta);
+    } catch (const std::runtime_error &e) {
+        qWarning() << e.what();
+        QPixmap marcador(ancho, alto);
+        marcador.fill(Qt::magenta);
+        return marcador;
+    }
+}
 
 // CONSTRUCTOR
 MainWindow::MainWindow(QWidget *parent)
@@ -20,14 +45,24 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    // 1. Escenario de 800 x 600 y la vista que lo muestra
+    // Dificultad: cambia el comportamiento del agente del jefe
+    QStringList opciones = {"Fácil", "Normal", "Difícil"};
+    bool ok = false;
+    QString eleccion = QInputDialog::getItem(this, "Dificultad",
+                                             "Elige la dificultad del galeón:",
+                                             opciones, 1, false, &ok);
+    nivelDificultad = ok ? opciones.indexOf(eleccion) : 1;
+
+    // 1. Escenario
     scene = new QGraphicsScene(0, 0, 800, 600, this);
-    QPixmap fondo(":/sprites/fondo_mar_tierra.png");
-    if (!fondo.isNull())
-        scene->setBackgroundBrush(fondo);
     view = new QGraphicsView(scene, this);
     setCentralWidget(view);
     resize(820, 620);
+
+    // Fondo de mar y tierra
+    QPixmap fondo(":/sprites/fondo_mar_tierra.png");
+    if (!fondo.isNull())
+        scene->setBackgroundBrush(fondo);
 
     view->setFocusPolicy(Qt::NoFocus);
     view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -36,14 +71,9 @@ MainWindow::MainWindow(QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setFocus();
 
-    // 2. Peleador
-    QPixmap sprite(":/sprites/personaje_capitan.png");
-    if (sprite.isNull()) {
-        sprite = QPixmap(16, 16);
-        sprite.fill(QColor("orange"));
-    }
+    // 2. Sprites (si falta alguno, se usa un cuadro magenta)
+    QPixmap sprite = cargarOMarcador(":/sprites/personaje_capitan.png", 16, 16);
 
-    // 3. Balas: del peleador (azules), de los barcos (rojas) y del jefe (naranjas)
     spriteBala = QPixmap(3, 7);
     spriteBala.fill(QColor(0, 110, 255));
     {
@@ -57,39 +87,24 @@ MainWindow::MainWindow(QWidget *parent)
     spriteBalaJefe = QPixmap(5, 7);
     spriteBalaJefe.fill(QColor(255, 150, 0));
 
-    // 4. Barcos normales: dos cuadros de 16x12 separados por 1 px
-    QPixmap hoja(":/sprites/enemigo_barco.png");
-    if (hoja.isNull()) {
-        hoja = QPixmap(33, 12);
-        hoja.fill(Qt::magenta);
-    }
+    QPixmap hoja = cargarOMarcador(":/sprites/enemigo_barco.png", 33, 12);
     framesEnemigo[0] = hoja.copy(QRect(0, 0, 16, 12));
     framesEnemigo[1] = hoja.copy(QRect(17, 0, 16, 12));
 
-    // 5. Barcos oscilantes: mismo formato
-    QPixmap hojaOsc(":/sprites/enemigo_oscilante.png");
-    if (hojaOsc.isNull()) {
-        hojaOsc = QPixmap(33, 12);
-        hojaOsc.fill(Qt::magenta);
-    }
+    QPixmap hojaOsc = cargarOMarcador(":/sprites/enemigo_oscilante.png", 33, 12);
     framesOscilante[0] = hojaOsc.copy(QRect(0, 0, 16, 12));
     framesOscilante[1] = hojaOsc.copy(QRect(17, 0, 16, 12));
 
-    // 6. Galeón jefe: dos cuadros de 32x16 separados por 1 px
-    QPixmap hojaJefe(":/sprites/enemigo_jefe.png");
-    if (hojaJefe.isNull()) {
-        hojaJefe = QPixmap(65, 16);
-        hojaJefe.fill(Qt::magenta);
-    }
+    QPixmap hojaJefe = cargarOMarcador(":/sprites/enemigo_jefe.png", 65, 16);
     framesJefe[0] = hojaJefe.copy(QRect(0, 0, 32, 16));
     framesJefe[1] = hojaJefe.copy(QRect(33, 0, 32, 16));
 
-    // 7. Peleador (lógica y dibujo)
-    goku = new Jugador(380, 540);   // el nombre de la variable se mantiene
+    // 3. Capitán
+    goku = new Jugador(380, 540);
     gokuGrafico = new EntidadGrafica(goku, sprite);
     scene->addItem(gokuGrafico);
 
-    // 8. Primera fila de barcos
+    // 4. Primera fila de barcos
     for (int i = 0; i < 4; ++i) {
         if (i % 2 == 1)
             crearEnemigoOscilante(200 + i * 100, 50);
@@ -97,7 +112,10 @@ MainWindow::MainWindow(QWidget *parent)
             crearEnemigo(50 + i * 150, 50);
     }
 
-    // 9. Reloj del juego
+    // 5. Sonido de fondo y efectos
+    iniciarSonido();
+
+    // 6. Reloj del juego
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &MainWindow::actualizar);
     timer->start(16);
@@ -115,6 +133,25 @@ MainWindow::~MainWindow()
     delete ui;
 }
 
+// SONIDO: efectos cortos y música de fondo en bucle
+void MainWindow::iniciarSonido()
+{
+    sonidoDisparo.setSource(QUrl("qrc:/sonidos/disparo.wav"));
+    sonidoDisparo.setVolume(0.4f);
+    sonidoExplosion.setSource(QUrl("qrc:/sonidos/explosion.wav"));
+    sonidoExplosion.setVolume(0.6f);
+    sonidoGolpe.setSource(QUrl("qrc:/sonidos/golpe.wav"));
+    sonidoGolpe.setVolume(0.7f);
+
+    musica = new QMediaPlayer(this);
+    salidaMusica = new QAudioOutput(this);
+    salidaMusica->setVolume(0.25f);
+    musica->setAudioOutput(salidaMusica);
+    musica->setSource(QUrl("qrc:/sonidos/musica.wav"));
+    musica->setLoops(QMediaPlayer::Infinite);
+    musica->play();
+}
+
 // ELIMINAR: quita el dibujo de la escena y borra la lógica
 void MainWindow::eliminar(EntidadGrafica *g)
 {
@@ -123,9 +160,10 @@ void MainWindow::eliminar(EntidadGrafica *g)
     delete g;
 }
 
-// SUMAR MUERTE: da los puntos y marca la victoria si el que murió es el jefe
+// SUMAR MUERTE: puntos, sonido y victoria si cae el jefe
 void MainWindow::sumarMuerte(Enemigo *e)
 {
+    sonidoExplosion.play();
     if (e->esJefe()) {
         jefeDerrotado = true;
         puntos += 10;
@@ -137,29 +175,41 @@ void MainWindow::sumarMuerte(Enemigo *e)
 // CREAR BARCO normal
 void MainWindow::crearEnemigo(double x, double y)
 {
-    Enemigo *e = new Enemigo(x, y);
-    EntidadGrafica *g = new EntidadGrafica(e, framesEnemigo[0], 3);
-    scene->addItem(g);
-    enemigosGraficos.push_back(g);
+    try {
+        Enemigo *e = new Enemigo(x, y);
+        EntidadGrafica *g = new EntidadGrafica(e, framesEnemigo[0], 3);
+        scene->addItem(g);
+        enemigosGraficos.push_back(g);
+    } catch (const std::invalid_argument &ex) {
+        qWarning() << "No se pudo crear el barco:" << ex.what();
+    }
 }
 
 // CREAR BARCO oscilante
 void MainWindow::crearEnemigoOscilante(double x, double y)
 {
-    EnemigoOscilante *e = new EnemigoOscilante(x, y);
-    EntidadGrafica *g = new EntidadGrafica(e, framesOscilante[0], 3);
-    scene->addItem(g);
-    enemigosGraficos.push_back(g);
+    try {
+        EnemigoOscilante *e = new EnemigoOscilante(x, y);
+        EntidadGrafica *g = new EntidadGrafica(e, framesOscilante[0], 3);
+        scene->addItem(g);
+        enemigosGraficos.push_back(g);
+    } catch (const std::invalid_argument &ex) {
+        qWarning() << "No se pudo crear el barco oscilante:" << ex.what();
+    }
 }
 
 // CREAR JEFE: aparece arriba al centro y solo sale una vez
 void MainWindow::crearJefe()
 {
-    Jefe *j = new Jefe(352, 30);
-    EntidadGrafica *g = new EntidadGrafica(j, framesJefe[0], 3);
-    scene->addItem(g);
-    enemigosGraficos.push_back(g);
-    jefeCreado = true;
+    try {
+        Jefe *j = new Jefe(352, 30, nivelDificultad);
+        EntidadGrafica *g = new EntidadGrafica(j, framesJefe[0], 3);
+        scene->addItem(g);
+        enemigosGraficos.push_back(g);
+        jefeCreado = true;
+    } catch (const std::invalid_argument &ex) {
+        qWarning() << "No se pudo crear el jefe:" << ex.what();
+    }
 }
 
 // ACTUALIZAR: el latido del juego, unas 60 veces por segundo
@@ -167,15 +217,15 @@ void MainWindow::actualizar()
 {
     if (juegoTerminado) return;
 
-    // --- Peleador ---
+    // --- Capitán ---
     double anchoGoku = gokuGrafico->boundingRect().width() * gokuGrafico->scale();
     goku->actualizar(izquierda, derecha, 800 - anchoGoku);
     gokuGrafico->sincronizar();
 
-    // --- Rayo Solar: carga, espera y daño ---
+    // --- Rayo Solar ---
     actualizarRayo();
 
-    // --- Balas del peleador: avanzan y revisan si golpean a un enemigo ---
+    // --- Balas del capitán ---
     for (auto it = balas.begin(); it != balas.end(); ) {
         Proyectil *p = static_cast<Proyectil*>((*it)->getLogica());
         p->actualizar();
@@ -189,7 +239,7 @@ void MainWindow::actualizar()
                 if (!e->estaViva()) {
                     sumarMuerte(e);
                     eliminar(*ie);
-                    enemigosGraficos.erase(ie);   // el iterador ie ya no es válido: salimos del ciclo
+                    enemigosGraficos.erase(ie);   // el iterador ie ya no es válido: salimos
                 }
                 golpeo = true;
                 break;
@@ -204,13 +254,12 @@ void MainWindow::actualizar()
         }
     }
 
-    // Si el jefe murió (por bala o por el rayo), se gana la partida
     if (jefeDerrotado) {
         terminar("¡Victoria! Derrotaste al galeón");
         return;
     }
 
-    // --- Enemigos: se mueven, cambian de cuadro, rebotan y disparan ---
+    // --- Enemigos ---
     for (EntidadGrafica *g : enemigosGraficos) {
         Enemigo *e = static_cast<Enemigo*>(g->getLogica());
         double anchoE = g->boundingRect().width() * g->scale();
@@ -224,6 +273,9 @@ void MainWindow::actualizar()
         e->revisarBorde(800, anchoE);
         g->sincronizar();
 
+        // El agente del jefe percibe la posición del capitán en cada tick
+        e->percibir(goku->getX() + anchoGoku / 2, goku->getY());
+
         if (e->listoParaDisparar()) {
             std::vector<Proyectil*> nuevas;
             e->disparar(nuevas, e->getX() + anchoE / 2 - 2, e->getY() + altoE);
@@ -232,22 +284,23 @@ void MainWindow::actualizar()
                 agregarBalaEnemiga(p, sprite);
         }
 
-        // Si un barco llega al suelo, se pierde la partida
         if (e->getY() > 500) {
             terminar("Los barcos llegaron al suelo");
             return;
         }
     }
 
-    // --- Balas enemigas: avanzan y revisan si golpean al peleador ---
+    // --- Balas enemigas ---
     for (auto it = balasEnemigas.begin(); it != balasEnemigas.end(); ) {
         Proyectil *p = static_cast<Proyectil*>((*it)->getLogica());
         p->actualizar();
         (*it)->sincronizar();
 
         bool golpeo = (*it)->collidesWithItem(gokuGrafico);
-        if (golpeo)
+        if (golpeo) {
             goku->recibirDanio(1);
+            sonidoGolpe.play();
+        }
 
         if (golpeo || p->fueraDePantalla()) {
             eliminar(*it);
@@ -258,11 +311,11 @@ void MainWindow::actualizar()
     }
 
     if (!goku->estaViva()) {
-        terminar("El peleador fue derrotado");
+        terminar("El capitán fue derrotado");
         return;
     }
 
-    // --- Jefe: aparece al llegar a 30 puntos y tiene tiempo limitado ---
+    // --- Jefe: aparece con 30 puntos y tiene tiempo limitado ---
     if (!jefeCreado && puntos >= PUNTOS_JEFE)
         crearJefe();
 
@@ -299,7 +352,7 @@ void MainWindow::actualizar()
         }
     }
 
-    // --- Título: puntos, vidas, tiempo del jefe y estado del rayo ---
+    // --- Título ---
     QString titulo = QString("Puntos: %1   Vidas: %2").arg(puntos).arg(goku->getVida());
     if (jefeCreado)
         titulo += QString("   Tiempo jefe: %1 s").arg((TIEMPO_JEFE - ticksJefe) * 16 / 1000);
@@ -312,7 +365,6 @@ void MainWindow::actualizar()
     setWindowTitle(titulo);
 }
 
-// AGREGAR BALA del peleador (suben)
 void MainWindow::agregarProyectil(Proyectil *p, const QPixmap &sprite)
 {
     EntidadGrafica *g = new EntidadGrafica(p, sprite, 3);
@@ -320,7 +372,6 @@ void MainWindow::agregarProyectil(Proyectil *p, const QPixmap &sprite)
     balas.push_back(g);
 }
 
-// AGREGAR BALA enemiga: recibe la bala ya creada y el sprite que le toca
 void MainWindow::agregarBalaEnemiga(Proyectil *p, const QPixmap &sprite)
 {
     EntidadGrafica *g = new EntidadGrafica(p, sprite, 3);
@@ -328,15 +379,16 @@ void MainWindow::agregarBalaEnemiga(Proyectil *p, const QPixmap &sprite)
     balasEnemigas.push_back(g);
 }
 
-// DISPARAR: bala del peleador justo encima de él
+// DISPARAR: bala del capitán y su sonido
 void MainWindow::disparar()
 {
+    sonidoDisparo.play();
     double ancho = gokuGrafico->boundingRect().width() * gokuGrafico->scale();
     agregarProyectil(new Proyectil(goku->getX() + ancho / 2 - 3, goku->getY() - 20),
                      spriteBala);
 }
 
-// RAYO SOLAR, paso 1: al presionar C empieza la carga, si hay puntos y no está en espera
+// RAYO SOLAR
 void MainWindow::intentarRayo()
 {
     if (puntos >= PUNTOS_RAYO && !cargandoRayo && enfriamientoRayo == 0) {
@@ -345,20 +397,17 @@ void MainWindow::intentarRayo()
     }
 }
 
-// RAYO SOLAR, paso 2: se llama en cada tick
 void MainWindow::actualizarRayo()
 {
     if (enfriamientoRayo > 0)
         enfriamientoRayo--;
 
-    // El dibujo del rayo dura 20 ticks (unos 0.3 s)
     if (visualRayo && ++ticksVisualRayo >= 20) {
         scene->removeItem(visualRayo);
         delete visualRayo;
         visualRayo = nullptr;
     }
 
-    // Terminada la carga de 1 s, el rayo se dispara
     if (cargandoRayo && ++cargaRayo >= 60) {
         cargandoRayo = false;
         enfriamientoRayo = 500;
@@ -366,12 +415,10 @@ void MainWindow::actualizarRayo()
     }
 }
 
-// RAYO SOLAR, paso 3: daña a los enemigos que estén en la columna del peleador
 void MainWindow::dispararRayo()
 {
     double cx = gokuGrafico->x() + gokuGrafico->boundingRect().width() * gokuGrafico->scale() / 2;
 
-    // Primero reúno los enemigos tocados, sin modificar la lista mientras la recorro
     std::vector<EntidadGrafica*> tocados;
     for (EntidadGrafica *g : enemigosGraficos) {
         double ancho = g->boundingRect().width() * g->scale();
@@ -384,7 +431,6 @@ void MainWindow::dispararRayo()
         e->recibirDanio(3);
         if (!e->estaViva()) {
             sumarMuerte(e);
-            // Primero se quita de la lista y después se borra: nunca queda un puntero colgando
             enemigosGraficos.erase(std::remove(enemigosGraficos.begin(),
                                                enemigosGraficos.end(), g),
                                    enemigosGraficos.end());
@@ -392,14 +438,13 @@ void MainWindow::dispararRayo()
         }
     }
 
-    // Dibujo provisional: una franja amarilla de 40 px sobre el peleador
     visualRayo = scene->addRect(cx - 20, 0, 40, 600,
                                 QPen(Qt::NoPen),
                                 QBrush(QColor(255, 230, 120, 200)));
     ticksVisualRayo = 0;
 }
 
-// TERMINAR: detiene el juego y muestra el resultado
+// TERMINAR
 void MainWindow::terminar(const QString &motivo)
 {
     juegoTerminado = true;
@@ -418,11 +463,6 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
     if (event->key() == Qt::Key_Right) derecha = true;
     if (event->key() == Qt::Key_Space) disparar();
     if (event->key() == Qt::Key_C)     intentarRayo();
-
-    // PRUEBA TEMPORAL: la tecla D sube la dificultad de los barcos
-    if (event->key() == Qt::Key_D)
-        for (EntidadGrafica *g : enemigosGraficos)
-            static_cast<Enemigo*>(g->getLogica())->aumentarDificultad();
 }
 
 // TECLA SOLTADA

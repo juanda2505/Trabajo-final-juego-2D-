@@ -13,7 +13,7 @@ bool Enemigo::actualizar()
 {
     bool cambio = false;
     if (timer >= cadencia) {
-        moverse();                    // llama a la versión de la clase real
+        moverse();
         frame = (frame + 1) % 2;
         timer = 0;
         cambio = true;
@@ -40,7 +40,7 @@ bool Enemigo::listoParaDisparar()
 void Enemigo::cambiarDireccion()
 {
     vel = -vel;
-    mover(0, std::abs(vel));          // baja una fila
+    mover(0, std::abs(vel));
 }
 
 void Enemigo::revisarBorde(double maxX, double ancho)

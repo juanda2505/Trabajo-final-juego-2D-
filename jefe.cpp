@@ -1,29 +1,27 @@
 #include "jefe.h"
 
-// Vida 15, sin velocidad propia (usa moverse()), cadencia de paso 2 y disparo cada 60 ticks
-Jefe::Jefe(double x, double y) : Enemigo(x, y, 15, 0, 2, 60) {}
+Jefe::Jefe(double x, double y, int nivel)
+    : Enemigo(x, y, 15, 0, 2, 60), agente(nivel) {}
 
 void Jefe::moverse()
 {
-    if (!furia && getVida() <= 7)   // segunda fase al perder la mitad de la vida
+    if (!furia && getVida() <= 7)
         furia = true;
 
-    double paso = furia ? 6 : 3;    // en la segunda fase se mueve más rápido
-    mover(direccion * paso, 0);     // solo horizontal: el jefe no baja
+    double paso = furia ? 6 : 3;
+    mover(direccion * paso, 0);
 }
 
-// Rebota en los bordes sin bajar, a diferencia de los barcos normales
 void Jefe::revisarBorde(double maxX, double ancho)
 {
     if (x <= 0)              direccion = 1;
     if (x + ancho >= maxX)   direccion = -1;
 }
 
-// Abanico: una bala recta y dos inclinadas. En la segunda fase, dos más
 void Jefe::disparar(std::vector<Proyectil*> &salida, double x, double y) const
 {
     salida.push_back(new Proyectil(x, y, -2, 4));
-    salida.push_back(new Proyectil(x, y, 0, 4));
+    salida.push_back(agente.disparar(x, y));
     salida.push_back(new Proyectil(x, y, 2, 4));
     if (furia) {
         salida.push_back(new Proyectil(x, y, -4, 4));

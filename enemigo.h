@@ -38,8 +38,10 @@ public:
     virtual Proyectil* crearBala(double x, double y) const;
 
     // Dispara y añade las balas a 'salida'. Por defecto, una sola bala.
-    // El jefe la redefine para disparar en abanico.
     virtual void disparar(std::vector<Proyectil*> &salida, double x, double y) const;
+
+    // El agente del jefe lo usa para percibir al jugador. Los demás no hacen nada.
+    virtual void percibir(double /*jugX*/, double /*jugY*/) {}
 
     virtual bool esOscilante() const { return false; }
     virtual bool esJefe() const { return false; }

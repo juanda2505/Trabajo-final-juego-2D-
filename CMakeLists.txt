@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.19)
 project(desafio3 LANGUAGES CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Multimedia)
 
 qt_standard_project_setup()
 
@@ -27,10 +27,14 @@ qt_add_executable(desafio3
     enemigo.cpp
     enemigooscilante.h
     enemigooscilante.cpp
-    jefe.cpp
     jefe.h
+    jefe.cpp
+    agente.h
+    agente.cpp
+    agente.h
 )
 
+# Sprites: se acceden como ":/sprites/nombre.png"
 qt_add_resources(desafio3 "recursos"
     PREFIX "/"
     FILES
@@ -41,10 +45,22 @@ qt_add_resources(desafio3 "recursos"
         sprites/fondo_mar_tierra.png
 )
 
+# Sonidos: se acceden como "qrc:/sonidos/nombre.wav"
+# Sonidos: se acceden como "qrc:/sonidos/nombre.wav"
+qt_add_resources(desafio3 "sonidos"
+    PREFIX "/"
+    FILES
+        sonidos/disparo.wav
+        sonidos/explosion.wav
+        sonidos/golpe.wav
+        sonidos/musica.wav
+)
+
 target_link_libraries(desafio3
     PRIVATE
         Qt::Core
         Qt::Widgets
+        Qt::Multimedia
 )
 
 install(TARGETS desafio3
